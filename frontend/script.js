@@ -38,6 +38,17 @@ function setupEventListeners() {
             sendMessage();
         });
     });
+
+    // New chat button
+    document.getElementById('newChatBtn').addEventListener('click', async () => {
+        const oldSessionId = currentSessionId;
+        createNewSession();
+        if (oldSessionId) {
+            try {
+                await fetch(`${API_URL}/session/${oldSessionId}`, { method: 'DELETE' });
+            } catch (e) { /* ignore */ }
+        }
+    });
 }
 
 
@@ -122,10 +133,43 @@ function addMessage(content, type, sources = null, isWelcome = false) {
     let html = `<div class="message-content">${displayContent}</div>`;
     
     if (sources && sources.length > 0) {
+        // Course color palette for differentiation
+        const courseColors = [
+            { bg: 'rgba(37, 99, 235, 0.08)', border: 'rgba(37, 99, 235, 0.25)', hover: 'rgba(37, 99, 235, 0.15)' },
+            { bg: 'rgba(34, 197, 94, 0.08)', border: 'rgba(34, 197, 94, 0.25)', hover: 'rgba(34, 197, 94, 0.15)' },
+            { bg: 'rgba(168, 85, 247, 0.08)', border: 'rgba(168, 85, 247, 0.25)', hover: 'rgba(168, 85, 247, 0.15)' },
+            { bg: 'rgba(251, 146, 60, 0.08)', border: 'rgba(251, 146, 60, 0.25)', hover: 'rgba(251, 146, 60, 0.15)' },
+        ];
+
+        // Render sources as beautiful link cards
+        const sourcesHtml = sources.map((s, idx) => {
+            if (typeof s === 'object' && s.name && s.url) {
+                // Get color based on course name hash for consistent colors
+                const colorIdx = s.name.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0) % courseColors.length;
+                const colors = courseColors[colorIdx];
+
+                // Extract lesson number from name if present
+                const lessonMatch = s.name.match(/Lesson\s+(\d+)/i);
+                const lessonBadge = lessonMatch ? `<span class="lesson-badge" style="background: ${colors.border.replace('0.25', '0.8')}; color: white;">${lessonMatch[0]}</span>` : '';
+
+                return `
+                    <a href="${s.url}" target="_blank" rel="noopener noreferrer" class="source-link" style="background: ${colors.bg}; border-color: ${colors.border};">
+                        <svg class="link-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="stroke: ${colors.border.replace('0.25', '0.6')};">
+                            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                            <polyline points="15 3 21 3 21 9"></polyline>
+                            <line x1="10" y1="14" x2="21" y2="3"></line>
+                        </svg>
+                        <span class="source-name">${s.name}</span>
+                        ${lessonBadge}
+                    </a>
+                `;
+            }
+            return `<span class="source-link">${s}</span>`;
+        }).join('');
         html += `
             <details class="sources-collapsible">
-                <summary class="sources-header">Sources</summary>
-                <div class="sources-content">${sources.join(', ')}</div>
+                <summary class="sources-header">📚 ${sources.length} Source${sources.length > 1 ? 's' : ''}</summary>
+                <div class="sources-content">${sourcesHtml}</div>
             </details>
         `;
     }

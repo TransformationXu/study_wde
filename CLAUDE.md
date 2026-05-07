@@ -2,16 +2,25 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Project Overview
+
+This is a **Course Materials RAG (Retrieval-Augmented Generation) System** - a full-stack web application that enables users to query course documents and receive AI-powered, context-aware responses using semantic search.
+
+## Dependency Management
+
+**IMPORTANT: Always use `uv` for all Python package management and execution.**
+- Do NOT use pip, conda, or other package managers
+- Use `uv sync` to install, `uv add` to add packages, `uv run` to execute
+
 ## Development Commands
 
 ### Running the Application
 ```bash
-# Quick start using shell script
-chmod +x run.sh
-./run.sh
+# Start the server from project root (NOT from backend directory)
+uv run uvicorn backend.app:app --reload --port 8001
 
-# Manual start
-cd backend && uv run uvicorn app:app --reload --port 8000
+# Or use the shell script
+./run.sh
 ```
 
 ### Environment Setup
@@ -22,93 +31,85 @@ uv sync
 # Add new dependencies (use uv instead of pip)
 uv add package_name
 
-# Environment variables required
-# Create .env file with:
-ANTHROPIC_API_KEY=your_anthropic_api_key_here
+# Environment variables required in .env file:
+ANTHROPIC_API_KEY=your_api_key_here
 ```
 
 ### Python Execution
 Always use `uv` for running Python files and commands:
 ```bash
-# Run Python scripts
 uv run python script.py
-
-# Run any Python command
-uv run command_name
 ```
 
 ### Code Quality Tools
-
-#### Prerequisites
-Install development dependencies before using code quality tools:
 ```bash
+# Install dev dependencies
 uv sync --group dev
+
+# Format and lint
+./scripts/format.sh    # Modifies files
+./scripts/lint.sh      # Read-only checks
 ```
 
-#### Available Scripts
-
-**Format Script (Modifies Files)**
+### Network Notes
+If Hugging Face models fail to download (common in China), set the mirror:
 ```bash
-./scripts/format.sh
+export HF_ENDPOINT=https://hf-mirror.com
 ```
-Use this script when you want to automatically fix code style issues. It will:
-1. Sort imports with isort
-2. Format code with Black 
-3. Run flake8 linting (reports remaining issues)
-4. Run mypy type checking
-
-**Lint Script (Read-Only Checks)**
-```bash
-./scripts/lint.sh
-```
-Use this script to verify code quality without modifying files. Perfect for:
-- Pre-commit checks
-- CI/CD pipelines
-- Verifying code before submitting PRs
-
-Exit code 0 = all checks pass, non-zero = issues found.
-
-#### Troubleshooting
-If scripts aren't executable: `chmod +x scripts/*.sh`
-
-### Application Access
-- Web Interface: http://localhost:8000
-- API Documentation: http://localhost:8000/docs
 
 ## Architecture Overview
 
-This is a Retrieval-Augmented Generation (RAG) system for course materials with a FastAPI backend and vanilla JavaScript frontend.
+### Core Flow
+```
+User Query → FastAPI (/api/query) → RAGSystem → AIGenerator (MiniMax)
+                                               ↓
+                                     ToolManager (search_course_content)
+                                               ↓
+                                       VectorStore (ChromaDB)
+                                               ↓
+                                     Search Results → AI → Response
+```
 
-### Core Components
+### Key Components
 
-**RAGSystem (backend/rag_system.py)**: Main orchestrator that coordinates all components
-- Manages document processing, vector storage, AI generation, and search tools
-- Handles course document ingestion from the docs/ directory
-- Processes queries using tool-based search approach
+**RAGSystem (backend/rag_system.py)**: Main orchestrator coordinating all components
+- Initializes document processing, vector storage, AI generation, and search tools
+- Handles query processing with tool-based search
 
-**VectorStore (backend/vector_store.py)**: ChromaDB-based vector storage with dual collections
-- `course_catalog`: Stores course titles for name resolution
-  - Metadata: title, instructor, course_link, lesson_count, lessons_json (list of lessons with lesson_number, lesson_title, lesson_link)
-- `course_content`: Stores text chunks for semantic search
-  - Metadata: course_title, lesson_number, chunk_index
+**VectorStore (backend/vector_store.py)**: ChromaDB with dual collections
+- `course_catalog`: Course metadata (title, instructor, lessons) for name resolution
+- `course_content`: Text chunks (800 chars) for semantic search
 - Supports filtered search by course name and lesson number
 
-**AIGenerator (backend/ai_generator.py)**: Anthropic Claude API integration
-- Uses claude-sonnet-4-20250514 model
-- Implements tool calling for search functionality
-- Maintains conversation history via SessionManager
+**AIGenerator (backend/ai_generator.py)**: AI API integration
+- Uses MiniMax-M2.7 via `https://api.minimaxi.com/anthropic`
+- Supports tool calling for search functionality
+- Handles `ThinkingBlock` responses from MiniMax
 
-**Search Tools (backend/search_tools.py)**: Tool-based search system
-- CourseSearchTool: Semantic search across course content with intelligent course name resolution
-- ToolManager: Manages tool registration and execution for AI model
+**Search Tools (backend/search_tools.py)**
+- CourseSearchTool: Semantic search with course name matching
+- ToolManager: Manages tool registration and execution
 
-### Data Flow
-1. Course documents (PDF, DOCX, TXT) are loaded from docs/ directory on startup
-2. DocumentProcessor chunks content and extracts course metadata
-3. VectorStore stores both metadata and content in separate ChromaDB collections
-4. User queries trigger AI generation with access to search tools
-5. AI uses CourseSearchTool to find relevant content and generates responses
-6. Frontend displays responses with source attribution
+**DocumentProcessor (backend/document_processor.py)**
+- Parses course documents (Course Title, Course Link, Course Instructor headers)
+- Chunks text by sentences with 100 char overlap
+- Extracts lessons marked as "Lesson N: Title"
+
+### Data Model
+- Documents stored in `docs/` as TXT files with format:
+  ```
+  Course Title: [title]
+  Course Link: [url]
+  Course Instructor: [name]
+
+  Lesson 1: [title]
+  Lesson Link: [url]
+
+  [Content...]
+
+  Lesson 2: [title]
+  [Content...]
+  ```
 
 ### Key Configuration (backend/config.py)
 - Chunk size: 800 characters with 100 character overlap
@@ -116,16 +117,10 @@ This is a Retrieval-Augmented Generation (RAG) system for course materials with 
 - Max search results: 5 per query
 - Conversation history: 2 message pairs
 
-### Frontend Architecture
-- Single-page application with vanilla JavaScript
-- Real-time course statistics display
-- Markdown rendering support for AI responses
-- Responsive design with sidebar for course info and suggested queries
-
 ## Development Notes
 
-- The system automatically loads documents from docs/ on startup
-- ChromaDB data persists in backend/chroma_db/
-- FastAPI serves both API endpoints (/api/*) and static frontend files
-- CORS is configured for development with broad permissions
-- No-cache headers are set for static files during development
+- System loads documents from `docs/` on startup automatically
+- ChromaDB data persists in `backend/chroma_db/`
+- FastAPI mounts both API (`/api/*`) and static frontend (`/`)
+- CORS is enabled for all origins (development configuration)
+- Frontend is vanilla JS with marked.js for Markdown rendering

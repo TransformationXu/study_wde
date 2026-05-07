@@ -1,6 +1,6 @@
 from typing import Dict, Any, Optional, Protocol
 from abc import ABC, abstractmethod
-from vector_store import VectorStore, SearchResults
+from backend.vector_store import VectorStore, SearchResults
 
 
 class Tool(ABC):
@@ -63,11 +63,14 @@ class CourseSearchTool(Tool):
         """
         
         # Use the vector store's unified search interface
-        results = self.store.search(
-            query=query,
-            course_name=course_name,
-            lesson_number=lesson_number
-        )
+        try:
+            results = self.store.search(
+                query=query,
+                course_name=course_name,
+                lesson_number=lesson_number
+            )
+        except Exception as e:
+            return f"Search failed: {str(e)}"
         
         # Handle errors
         if results.error:
@@ -88,30 +91,107 @@ class CourseSearchTool(Tool):
     def _format_results(self, results: SearchResults) -> str:
         """Format search results with course and lesson context"""
         formatted = []
-        sources = []  # Track sources for the UI
-        
+        sources = []  # Track sources for the UI (now with URLs)
+
         for doc, meta in zip(results.documents, results.metadata):
             course_title = meta.get('course_title', 'unknown')
             lesson_num = meta.get('lesson_number')
-            
+
             # Build context header
             header = f"[{course_title}"
             if lesson_num is not None:
                 header += f" - Lesson {lesson_num}"
             header += "]"
-            
-            # Track source for the UI
-            source = course_title
-            if lesson_num is not None:
-                source += f" - Lesson {lesson_num}"
-            sources.append(source)
-            
+
             formatted.append(f"{header}\n{doc}")
-        
+
+            # Build source with URL for the UI
+            source_name = course_title
+            if lesson_num is not None:
+                source_name += f" - Lesson {lesson_num}"
+
+            # Get course link
+            course_url = self.store.get_course_link(course_title) if course_title != 'unknown' else None
+
+            # Get lesson link if available
+            lesson_url = None
+            if lesson_num is not None and course_title != 'unknown':
+                lesson_url = self.store.get_lesson_link(course_title, lesson_num)
+
+            # Use lesson URL if available, otherwise use course URL
+            source_url = lesson_url if lesson_url else course_url
+
+            sources.append({
+                "name": source_name,
+                "url": source_url
+            })
+
         # Store sources for retrieval
         self.last_sources = sources
-        
+
         return "\n\n".join(formatted)
+
+
+class CourseOutlineTool(Tool):
+    """Tool for retrieving course outline/syllabus with lesson list"""
+
+    def __init__(self, vector_store: VectorStore):
+        self.store = vector_store
+
+    def get_tool_definition(self) -> Dict[str, Any]:
+        return {
+            "name": "get_course_outline",
+            "description": "Get the complete outline of a course including all lessons with their numbers and titles. Use this when user asks about course structure, syllabus, or lesson list.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "course_name": {
+                        "type": "string",
+                        "description": "Course title (partial matches work, e.g. 'MCP', 'Introduction')"
+                    }
+                },
+                "required": ["course_name"]
+            }
+        }
+
+    def execute(self, course_name: str) -> str:
+        """Execute the outline tool to get course structure."""
+        import json
+
+        # Resolve course name to exact title
+        try:
+            course_title = self.store._resolve_course_name(course_name)
+        except Exception as e:
+            return f"Course lookup failed: {str(e)}"
+
+        if not course_title:
+            return f"No course found matching '{course_name}'"
+
+        # Get course metadata
+        try:
+            results = self.store.course_catalog.get(ids=[course_title])
+        except Exception as e:
+            return f"Failed to retrieve course metadata: {str(e)}"
+
+        if not results or not results['metadatas']:
+            return f"Course '{course_title}' found but metadata unavailable"
+
+        metadata = results['metadatas'][0]
+
+        # Parse lessons JSON with error handling
+        try:
+            lessons = json.loads(metadata.get('lessons_json', '[]'))
+        except json.JSONDecodeError as e:
+            return f"Failed to parse course lessons: {str(e)}"
+
+        # Format output
+        course_link = metadata.get('course_link', 'N/A')
+        lines = [f"# {course_title}", f"Link: {course_link}", "", "## Lessons"]
+        for lesson in lessons:
+            lines.append(f"- Lesson {lesson['lesson_number']}: {lesson['lesson_title']}")
+
+        return "\n".join(lines)
+
 
 class ToolManager:
     """Manages available tools for the AI"""
