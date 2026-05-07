@@ -1,6 +1,5 @@
 import anthropic
-import os
-from typing import List, Optional, Dict, Any
+
 
 class AIGenerator:
     """Handles interactions with AI API for generating responses"""
@@ -35,35 +34,36 @@ All responses must be:
 Provide only the direct answer to what was asked.
 """
 
-    def __init__(self, api_key: str, model: str, base_url: str = "https://api.minimaxi.com/anthropic"):
-        self.client = anthropic.Anthropic(
-            api_key=api_key,
-            base_url=base_url
-        )
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        base_url: str = "https://api.minimaxi.com/anthropic",
+    ):
+        self.client = anthropic.Anthropic(api_key=api_key, base_url=base_url)
         self.model = model
 
         # Pre-build base API parameters
-        self.base_params = {
-            "model": self.model,
-            "temperature": 0,
-            "max_tokens": 800
-        }
+        self.base_params = {"model": self.model, "temperature": 0, "max_tokens": 800}
 
     def _extract_text_from_content(self, content) -> str:
         """Extract text from response content, handling different block types."""
         for block in content:
-            if hasattr(block, 'type') and block.type == 'text':
+            if hasattr(block, "type") and block.type == "text":
                 return block.text
         # If no text block found, try to get any text representation
         for block in content:
-            if hasattr(block, 'text'):
+            if hasattr(block, "text"):
                 return block.text
         return str(content)
-    
-    def generate_response(self, query: str,
-                         conversation_history: Optional[str] = None,
-                         tools: Optional[List] = None,
-                         tool_manager=None) -> str:
+
+    def generate_response(
+        self,
+        query: str,
+        conversation_history: str | None = None,
+        tools: list | None = None,
+        tool_manager=None,
+    ) -> str:
         """
         Generate AI response with sequential tool calls (max 2 rounds).
 
@@ -95,7 +95,7 @@ Provide only the direct answer to what was asked.
             api_params = {
                 **self.base_params,
                 "messages": messages,
-                "system": system_content
+                "system": system_content,
             }
 
             if tools:
@@ -115,16 +115,18 @@ Provide only the direct answer to what was asked.
             # Execute all tool calls from this round
             tool_results = []
             for block in response.content:
-                if hasattr(block, 'type') and block.type == "tool_use":
+                if hasattr(block, "type") and block.type == "tool_use":
                     try:
                         result = tool_manager.execute_tool(block.name, **block.input)
                     except Exception as e:
                         result = f"Tool execution failed: {str(e)}"
-                    tool_results.append({
-                        "type": "tool_result",
-                        "tool_use_id": block.id,
-                        "content": result
-                    })
+                    tool_results.append(
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": block.id,
+                            "content": result,
+                        }
+                    )
 
             # Add tool results and continue to next round
             messages.append({"role": "user", "content": tool_results})
@@ -135,7 +137,7 @@ Provide only the direct answer to what was asked.
         final_api_params = {
             **self.base_params,
             "messages": messages,
-            "system": system_content
+            "system": system_content,
         }
         final_response = self.client.messages.create(**final_api_params)
         return self._extract_text_from_content(final_response.content)
