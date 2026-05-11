@@ -69,10 +69,10 @@ body {
 header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 1rem 1rem 1rem 1.5rem;
+    justify-content: flex-end;
+    padding: 1rem;
     background: var(--surface);
-    border-bottom: 1px solid var(--border-color);
+    border-bottom: none;
     position: relative;
 }
 
