@@ -3,7 +3,7 @@ from typing import Any
 
 import chromadb
 from chromadb.config import Settings
-from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunction
+from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
 
 from backend.models import Course, CourseChunk
 
@@ -48,10 +48,8 @@ class VectorStore:
     def __init__(self, chroma_path: str, embedding_model: str, max_results: int = 5):
         self.max_results = max_results
 
-        # Create embedding function for ChromaDB
-        self.embedding_function = SentenceTransformerEmbeddingFunction(
-            model_name=embedding_model
-        )
+        # Create embedding function for ChromaDB (uses ONNX runtime, no torch dependency)
+        self.embedding_function = ONNXMiniLM_L6_V2()
 
         # Initialize ChromaDB client
         self.client = chromadb.PersistentClient(
